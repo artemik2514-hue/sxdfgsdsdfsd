@@ -21,21 +21,69 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null || true
 
-      - name: Find project folder
+      - name: Prepare project
         run: |
           PROJ=""
-          for f in $(find . -name settings.gradle.kts); do
+          for f in $(find . -name settings.gradle.kts -not -path "./proj/*"); do
             d=$(dirname "$f")
-            if [ -f "$d/app/build.gradle.kts" ]; then PROJ="$d"; break; fi
+            if [ -f "$d/app/build.gradle.kts" ] && [ -f "$d/app/src/main/AndroidManifest.xml" ]; then PROJ="$d"; break; fi
           done
+          if [ -z "$PROJ" ] && [ -f MainActivity.kt ]; then
+            echo "Files are flat: assembling project structure"
+            PROJ=proj
+            SRC=proj/app/src/main
+            mkdir -p "$SRC/java/com/example/clockwallpaper" "$SRC/res/values" "$SRC/res/xml"
+            cp ./*.kt "$SRC/java/com/example/clockwallpaper/"
+            cp AndroidManifest.xml "$SRC/"
+            cp strings.xml "$SRC/res/values/"
+            cp wallpaper.xml "$SRC/res/xml/"
+            cat > proj/settings.gradle.kts <<'EOT'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "ClockWallpaper"
+          include(":app")
+          EOT
+            cat > proj/build.gradle.kts <<'EOT'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOT
+            cat > proj/app/build.gradle.kts <<'EOT'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.example.clockwallpaper"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.example.clockwallpaper"
+                  minSdk = 28
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.activity:activity-ktx:1.9.2")
+          }
+          EOT
+          fi
           if [ -z "$PROJ" ]; then
-            echo "::error::Project not found: need settings.gradle.kts next to the app folder. Files were uploaded to the wrong places."
+            echo "::error::Project not found. Files are in the wrong places."
             find . -maxdepth 3 -not -path "./.git/*" | head -60
             exit 1
           fi
           echo "Project folder: $PROJ"
           echo "PROJ=$PROJ" >> "$GITHUB_ENV"
-          [ -f "$PROJ/gradle.properties" ] || printf 'android.useAndroidX=true\n' > "$PROJ/gradle.properties"
+          printf 'org.gradle.jvmargs=-Xmx2048m\nandroid.useAndroidX=true\n' > "$PROJ/gradle.properties"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -52,16 +100,3 @@ jobs:
             tail -25 build.log
           fi
           exit $code
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ClockWallpaper-debug-apk
-          path: ${{ env.PROJ }}/app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
