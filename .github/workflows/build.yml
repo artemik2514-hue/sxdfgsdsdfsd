@@ -1,3 +1,4 @@
+
 name: Build APK
 
 on:
@@ -100,3 +101,16 @@ jobs:
             tail -25 build.log
           fi
           exit $code
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: ${{ env.PROJ }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
